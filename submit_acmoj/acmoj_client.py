@@ -40,14 +40,28 @@ class ACMOJClient:
         self.submission_log_file = '/workspace/submission_ids.log'
         
 
-    def _make_request(self, method: str, endpoint: str, data: Dict[str, Any] = None, 
-                     params: Dict[str, Any] = None) -> Optional[Dict]:
+    def _make_request(self, method: str, endpoint: str, data: Dict[str, Any] = None,
+                     params: Dict[str, Any] = None, json_data: Dict[str, Any] = None) -> Optional[Dict]:
         url = f"{self.api_base}{endpoint}"
         try:
             if method.upper() == "GET":
                 response = requests.get(url, headers=self.headers, params=params, timeout=10)
             elif method.upper() == "POST":
-                response = requests.post(url, headers=self.headers, data=data, timeout=10)
+                if json_data:
+                    headers = self.headers.copy()
+                    headers["Content-Type"] = "application/json"
+                    print(f"POST {url} with JSON data")
+                    print(f"JSON: {json.dumps(json_data)[:200]}...")
+                    response = requests.post(url, headers=headers, json=json_data, timeout=10)
+                else:
+                    # Remove Content-Type header and let requests handle it
+                    headers = {k: v for k, v in self.headers.items() if k != "Content-Type"}
+                    print(f"POST {url} with form data")
+                    if data:
+                        print(f"Data keys: {list(data.keys())}")
+                        if 'code' in data:
+                            print(f"Code preview: {data['code'][:100]}...")
+                    response = requests.post(url, headers=headers, data=data, timeout=10)
             else:
                 print(f"Unsupported HTTP method: {method}")
                 return None
@@ -56,7 +70,7 @@ class ACMOJClient:
                 return {"status": "success", "message": "Operation successful"}
 
             response.raise_for_status()
-            
+
             if response.content:
                 return response.json()
             else:
@@ -64,7 +78,7 @@ class ACMOJClient:
 
         except requests.exceptions.RequestException as e:
             print(f"API Request failed: {e}")
-            if 'response' in locals() and response:
+            if 'response' in locals() and hasattr(response, 'text'):
                 print(f"Response text: {response.text}")
             return None
 
@@ -85,6 +99,8 @@ class ACMOJClient:
 
     def submit_code(self, problem_id: int, language: str, code_text: str) -> Optional[Dict]:
         data = {"language": language, "code": code_text}
+        print(f"Submitting to problem {problem_id} with language '{language}'")
+        print(f"Code length: {len(code_text)} bytes")
         result = self._make_request("POST", f"/problem/{problem_id}/submit", data=data)
         if result and 'id' in result:
             self._save_submission_id(result['id'])
